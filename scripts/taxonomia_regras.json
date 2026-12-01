@@ -1,0 +1,1046 @@
+{
+  "$schema": "<redacted URL>",
+  "versao": "1.0",
+  "data_atualizacao": "2026-11-29",
+  "descricao": "Taxonomia unificada e regras determinísticas de classificação contínua de motivos operacionais para o Estudo de Oportunidades de Shift-Left SNOC 2026 na Light.",
+  "estatisticas_base": {
+    "universo_total_outros": 6544,
+    "volume_coberto_regras": 5705,
+    "percentual_cobertura_outros": "87.2%",
+    "servicos_cobertos": 10,
+    "total_regras": 41
+  },
+  "tiers": [
+    {
+      "nome": "Quick Win (Absorver)",
+      "descricao": "Demandas operacionais padronizadas, de alto volume e baixo risco, ideais para absorção imediata pelo SNOC em regime 24x7.",
+      "fit_faixa": "80-100"
+    },
+    {
+      "nome": "Piloto de Triagem",
+      "descricao": "Demandas que requerem validação técnica inicial, execução supervisionada ou filtragem qualificada antes de escalar para N2/N3.",
+      "fit_faixa": "60-79"
+    },
+    {
+      "nome": "Manter Especialista",
+      "descricao": "Demandas com regras de negócio complexas, risco regulatório (DEC/FEC/Aneel), fiscal (NF3e/SEFAZ) ou contábil restritas ao N2/N3.",
+      "fit_faixa": "0-59"
+    }
+  ],
+  "regras": [
+    {
+      "id": "OFS_01",
+      "motivo": "Vincular ou liberar balde no OFS",
+      "grupo": "Gestão de Recursos e Baldes",
+      "sistema": "OFS",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 90,
+      "condicoes": {
+        "servico": [
+          "OFS (wfm)",
+          "OFS",
+          "EQUIPE OFS"
+        ],
+        "keywords": [
+          "balde",
+          "baldes",
+          "visao de balde",
+          "inclusao de balde",
+          "vincular balde",
+          "recurso sem balde",
+          "associar balde"
+        ]
+      }
+    },
+    {
+      "id": "OFS_02",
+      "motivo": "Reset de senha e acesso ao OFS",
+      "grupo": "Acesso e Autenticação",
+      "sistema": "OFS",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 95,
+      "condicoes": {
+        "servico": [
+          "OFS (wfm)",
+          "OFS",
+          "EQUIPE OFS"
+        ],
+        "keywords": [
+          "senha",
+          "login",
+          "logon",
+          "acesso ofs",
+          "bloque",
+          "desbloque",
+          "perfil campo"
+        ]
+      }
+    },
+    {
+      "id": "OFS_03",
+      "motivo": "Liberar viatura, recurso ou turno",
+      "grupo": "Operação de Campo e Despacho",
+      "sistema": "OFS",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 85,
+      "condicoes": {
+        "servico": [
+          "OFS (wfm)",
+          "OFS",
+          "EQUIPE OFS"
+        ],
+        "keywords": [
+          "viatura",
+          "recurso",
+          "placa",
+          "equipe presa",
+          "fechar turno",
+          "abrir turno",
+          "troca de equipe",
+          "turma presa"
+        ]
+      }
+    },
+    {
+      "id": "OFS_04",
+      "motivo": "Transitar ou finalizar trabalho travado",
+      "grupo": "Operação de Campo e Despacho",
+      "sistema": "OFS",
+      "tier": "Piloto de Triagem",
+      "fit_snoc": 70,
+      "condicoes": {
+        "servico": [
+          "OFS (wfm)",
+          "OFS",
+          "EQUIPE OFS"
+        ],
+        "keywords": [
+          "transitar trabalho",
+          "finalizacao do trabalho",
+          "forcar finalizacao",
+          "ERR3",
+          "ERR5",
+          "ERR6",
+          "trabalho travado"
+        ]
+      }
+    },
+    {
+      "id": "OFS_05",
+      "motivo": "Reprocessar nota e interface OFS/GDIS",
+      "grupo": "Integração e Mensageria",
+      "sistema": "OFS",
+      "tier": "Manter Especialista",
+      "fit_snoc": 30,
+      "condicoes": {
+        "servico": [
+          "OFS (wfm)",
+          "OFS",
+          "EQUIPE OFS"
+        ],
+        "keywords": [
+          "reprocessamento",
+          "nao migrou",
+          "posb",
+          "libe",
+          "rejeitado interface",
+          "retorno forcado",
+          "falha de envio"
+        ]
+      }
+    },
+    {
+      "id": "SAP_01",
+      "motivo": "Reset de senha e desbloqueio SAP",
+      "grupo": "Acesso e Autenticação",
+      "sistema": "SAP",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 95,
+      "condicoes": {
+        "servico": [
+          "SAP CCS",
+          "SAP ECC",
+          "SAP",
+          "Equipe SAP Basis"
+        ],
+        "keywords": [
+          "senha sap",
+          "desbloqueio usuario",
+          "reset sap",
+          "sap gui",
+          "login sap",
+          "usuario travado",
+          "desbloqueio sap"
+        ]
+      }
+    },
+    {
+      "id": "SAP_02",
+      "motivo": "Executar replicação cadastral (PFAL)",
+      "grupo": "Rotinas de Carga e Batch",
+      "sistema": "SAP",
+      "tier": "Piloto de Triagem",
+      "fit_snoc": 75,
+      "condicoes": {
+        "servico": [
+          "SAP ECC",
+          "SAP CCS",
+          "Folha FPW",
+          "SAP"
+        ],
+        "keywords": [
+          "pfal",
+          "rodar pfal",
+          "espelho rh",
+          "replicacao pfal",
+          "carga colaboradores"
+        ]
+      }
+    },
+    {
+      "id": "SAP_03",
+      "motivo": "Monitorar lotes de faturamento/cálculo",
+      "grupo": "Faturamento e Cobrança",
+      "sistema": "SAP",
+      "tier": "Piloto de Triagem",
+      "fit_snoc": 60,
+      "condicoes": {
+        "servico": [
+          "SAP CCS",
+          "SAP",
+          "Equipe SAP de Faturamento"
+        ],
+        "keywords": [
+          "lote 39",
+          "lote batch",
+          "erro de calculo",
+          "travamento faturamento",
+          "job faturamento",
+          "lote faturamento"
+        ]
+      }
+    },
+    {
+      "id": "SAP_04",
+      "motivo": "Tratar erro em troca de titularidade",
+      "grupo": "Cadastro e Contratos",
+      "sistema": "SAP",
+      "tier": "Manter Especialista",
+      "fit_snoc": 25,
+      "condicoes": {
+        "servico": [
+          "SAP CCS",
+          "SAP",
+          "Equipe CRM"
+        ],
+        "keywords": [
+          "troca de nome",
+          "troca de titularidade",
+          "encerramento contratual",
+          "faixa de tempo",
+          "zarc300",
+          "mudanca de titularidade"
+        ]
+      }
+    },
+    {
+      "id": "SAP_05",
+      "motivo": "Liberar notas fiscais e rejeições NF3e",
+      "grupo": "Fiscal e Faturamento",
+      "sistema": "SAP",
+      "tier": "Manter Especialista",
+      "fit_snoc": 20,
+      "condicoes": {
+        "servico": [
+          "SAP CCS",
+          "SAP ECC",
+          "SAP",
+          "Equipe SAP Contábil e Financeira"
+        ],
+        "keywords": [
+          "nf3e",
+          "danfe",
+          "rejeicao sefaz",
+          "mensageria fiscal",
+          "estorno fiscal",
+          "nota fiscal rejeitada"
+        ]
+      }
+    },
+    {
+      "id": "SAP_06",
+      "motivo": "Tratar workflow e aprovação presos",
+      "grupo": "Governança e Fluxos de Compra",
+      "sistema": "SAP",
+      "tier": "Piloto de Triagem",
+      "fit_snoc": 65,
+      "condicoes": {
+        "servico": [
+          "SAP ECC",
+          "SAP CCS",
+          "SAP"
+        ],
+        "keywords": [
+          "workflow",
+          "aprovador",
+          "wf preso",
+          "item de trabalho",
+          "swi1",
+          "liberar pedido"
+        ]
+      }
+    },
+    {
+      "id": "SAP_07",
+      "motivo": "Ajuste de cadastro de materiais e ordens",
+      "grupo": "Engenharia e Manutenção",
+      "sistema": "SAP",
+      "tier": "Manter Especialista",
+      "fit_snoc": 20,
+      "condicoes": {
+        "servico": [
+          "SAP ECC",
+          "SAP",
+          "[NEORIS] - CÉLULA ENGENHARIA",
+          "Equipe SAP de Logística"
+        ],
+        "keywords": [
+          "mb1a",
+          "cj20n",
+          "pedido de compra",
+          "centro de custo",
+          "miro",
+          "ordem de manutencao"
+        ]
+      }
+    },
+    {
+      "id": "SW_01",
+      "motivo": "Vincular cliente à rede elétrica",
+      "grupo": "Cadastro e Rede Georreferenciada",
+      "sistema": "SMALLWORLD (GIS)",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 85,
+      "condicoes": {
+        "servico": [
+          "SMALLWORLD (GIS)",
+          "GEO INSPECTOR",
+          "Smallworld",
+          "Equipe GIS Smallworld"
+        ],
+        "keywords": [
+          "vincular",
+          "vinculacao",
+          "cliente preso",
+          "sem transformador",
+          "associar instalacao",
+          "instalação presa"
+        ]
+      }
+    },
+    {
+      "id": "SW_02",
+      "motivo": "Reset de senha e acesso ao Smallworld",
+      "grupo": "Acesso e Autenticação",
+      "sistema": "SMALLWORLD (GIS)",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 95,
+      "condicoes": {
+        "servico": [
+          "SMALLWORLD (GIS)",
+          "GEO INSPECTOR",
+          "Smallworld",
+          "Equipe GIS Smallworld"
+        ],
+        "keywords": [
+          "senha sw",
+          "login gis",
+          "acesso smallworld",
+          "bloqueio gis",
+          "desbloqueio sw"
+        ]
+      }
+    },
+    {
+      "id": "SW_03",
+      "motivo": "Tratar erro de pré-merge e geometria",
+      "grupo": "Cadastro e Rede Georreferenciada",
+      "sistema": "SMALLWORLD (GIS)",
+      "tier": "Piloto de Triagem",
+      "fit_snoc": 60,
+      "condicoes": {
+        "servico": [
+          "SMALLWORLD (GIS)",
+          "GEO INSPECTOR",
+          "Smallworld",
+          "Equipe GIS Smallworld"
+        ],
+        "keywords": [
+          "pre-merge",
+          "pre merge",
+          "erro de merge",
+          "geometria duplicada",
+          "trecho sobreposto",
+          "conflito de versao"
+        ]
+      }
+    },
+    {
+      "id": "SW_04",
+      "motivo": "Tratar cliente fora do alimentador",
+      "grupo": "Cadastro e Rede Georreferenciada",
+      "sistema": "SMALLWORLD (GIS)",
+      "tier": "Piloto de Triagem",
+      "fit_snoc": 65,
+      "condicoes": {
+        "servico": [
+          "SMALLWORLD (GIS)",
+          "GEO INSPECTOR",
+          "Smallworld",
+          "Equipe GIS Smallworld"
+        ],
+        "keywords": [
+          "fora do alimentador",
+          "alimentador divergente",
+          "troca de circuito",
+          "inconsistencia eletrica"
+        ]
+      }
+    },
+    {
+      "id": "SW_05",
+      "motivo": "Ajuste de rede e topologia complexa",
+      "grupo": "Engenharia e Topologia Elétrica",
+      "sistema": "SMALLWORLD (GIS)",
+      "tier": "Manter Especialista",
+      "fit_snoc": 20,
+      "condicoes": {
+        "servico": [
+          "SMALLWORLD (GIS)",
+          "GEO INSPECTOR",
+          "Smallworld",
+          "Equipe GIS Smallworld"
+        ],
+        "keywords": [
+          "topologia",
+          "reconfiguracao de rede",
+          "subestacao sw",
+          "linha de transmissao",
+          "geometria complexa"
+        ]
+      }
+    },
+    {
+      "id": "GDIS_01",
+      "motivo": "Liberar equipe ou viatura presa",
+      "grupo": "Operação de Campo e Despacho",
+      "sistema": "GDIS",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 90,
+      "condicoes": {
+        "servico": [
+          "GDIS",
+          "GDIS DEV",
+          "EQUIPE GDIS"
+        ],
+        "keywords": [
+          "turma presa",
+          "equipe presa",
+          "viatura presa",
+          "liberar turma",
+          "fechar serviço turma"
+        ]
+      }
+    },
+    {
+      "id": "GDIS_02",
+      "motivo": "Corrigir turma e serviço no GDIS",
+      "grupo": "Operação de Campo e Despacho",
+      "sistema": "GDIS",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 90,
+      "condicoes": {
+        "servico": [
+          "GDIS",
+          "GDIS DEV",
+          "EQUIPE GDIS"
+        ],
+        "keywords": [
+          "correcao de turma",
+          "corrigir servico",
+          "alterar equipe",
+          "despacho incorreto"
+        ]
+      }
+    },
+    {
+      "id": "GDIS_03",
+      "motivo": "Destravar manobra operativa pendente",
+      "grupo": "Operação de Campo e Despacho",
+      "sistema": "GDIS",
+      "tier": "Piloto de Triagem",
+      "fit_snoc": 70,
+      "condicoes": {
+        "servico": [
+          "GDIS",
+          "GDIS DEV",
+          "EQUIPE GDIS"
+        ],
+        "keywords": [
+          "manobra travada",
+          "destravar manobra",
+          "pm travado",
+          "concluir manobra",
+          "erro transicao op"
+        ]
+      }
+    },
+    {
+      "id": "GDIS_04",
+      "motivo": "Tratar rejeição de interface com OFS",
+      "grupo": "Integração e Mensageria",
+      "sistema": "GDIS",
+      "tier": "Piloto de Triagem",
+      "fit_snoc": 65,
+      "condicoes": {
+        "servico": [
+          "GDIS",
+          "GDIS DEV",
+          "EQUIPE GDIS"
+        ],
+        "keywords": [
+          "rejeitado interface",
+          "sob controle da interface",
+          "mic",
+          "interrupcao nao migrou",
+          "retorno forcado"
+        ]
+      }
+    },
+    {
+      "id": "GDIS_05",
+      "motivo": "Ajuste de cálculo de indicadores (DEC/FEC)",
+      "grupo": "Regulação e Indicadores de Qualidade",
+      "sistema": "GDIS",
+      "tier": "Manter Especialista",
+      "fit_snoc": 20,
+      "condicoes": {
+        "servico": [
+          "GDIS",
+          "GDIS DEV",
+          "EQUIPE GDIS"
+        ],
+        "keywords": [
+          "dec",
+          "fec",
+          "indicadores de qualidade",
+          "expurgo",
+          "compensacao aneel",
+          "calculo iq"
+        ]
+      }
+    },
+    {
+      "id": "LP_01",
+      "motivo": "Suporte no envio de atestado médico",
+      "grupo": "Atendimento ao Colaborador",
+      "sistema": "Light+",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 95,
+      "condicoes": {
+        "servico": [
+          "Light +",
+          "Light+",
+          "Portal Colaborador",
+          "Equipe Light plus"
+        ],
+        "keywords": [
+          "atestado",
+          "atestado medico",
+          "anexar atestado",
+          "lancar atestado",
+          "falha atestado"
+        ]
+      }
+    },
+    {
+      "id": "LP_02",
+      "motivo": "Reset de senha e acesso ao Light+",
+      "grupo": "Acesso e Autenticação",
+      "sistema": "Light+",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 95,
+      "condicoes": {
+        "servico": [
+          "Light +",
+          "Light+",
+          "Portal Colaborador",
+          "Equipe Light plus"
+        ],
+        "keywords": [
+          "senha",
+          "login",
+          "logon",
+          "acesso light+",
+          "primeiro acesso",
+          "bloqueio portal"
+        ]
+      }
+    },
+    {
+      "id": "LP_03",
+      "motivo": "Instabilidade e lentidão no Light+",
+      "grupo": "Disponibilidade e Desempenho",
+      "sistema": "Light+",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 90,
+      "condicoes": {
+        "servico": [
+          "Light +",
+          "Light+",
+          "Portal Colaborador",
+          "Equipe Light plus"
+        ],
+        "keywords": [
+          "lentidao",
+          "instavel",
+          "erro 500",
+          "erro 502",
+          "pagina em branco",
+          "fora do ar"
+        ]
+      }
+    },
+    {
+      "id": "LP_04",
+      "motivo": "Erro em formulário ou fluxo interno",
+      "grupo": "Atendimento ao Colaborador",
+      "sistema": "Light+",
+      "tier": "Piloto de Triagem",
+      "fit_snoc": 70,
+      "condicoes": {
+        "servico": [
+          "Light +",
+          "Light+",
+          "Portal Colaborador",
+          "Equipe Light plus"
+        ],
+        "keywords": [
+          "formulario",
+          "campo obrigatorio",
+          "anexo nao abre",
+          "erro ao salvar",
+          "etapa travada"
+        ]
+      }
+    },
+    {
+      "id": "LP_05",
+      "motivo": "Desenvolvimento e alteração de tela",
+      "grupo": "Evolução e Desenvolvimento",
+      "sistema": "Light+",
+      "tier": "Manter Especialista",
+      "fit_snoc": 20,
+      "condicoes": {
+        "servico": [
+          "Light +",
+          "Light+",
+          "Portal Colaborador",
+          "Equipe Light plus"
+        ],
+        "keywords": [
+          "criar tela",
+          "novo formulario",
+          "alterar layout",
+          "nova funcionalidade",
+          "bug de codigo"
+        ]
+      }
+    },
+    {
+      "id": "POR_01",
+      "motivo": "Reset de senha e acesso aos portais",
+      "grupo": "Acesso e Autenticação",
+      "sistema": "Portais",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 95,
+      "condicoes": {
+        "servico": [
+          "Portal Colaborador",
+          "Portal Light COM",
+          "Portais",
+          "Intranet",
+          "Equipe Transformação Digital"
+        ],
+        "keywords": [
+          "senha",
+          "login",
+          "logon",
+          "acesso portal",
+          "desbloque",
+          "primeiro acesso",
+          "portal ip",
+          "portal colaborador"
+        ]
+      }
+    },
+    {
+      "id": "POR_02",
+      "motivo": "Liberar perfil ou município no Portal IP",
+      "grupo": "Gestão de Perfis e Cadastros",
+      "sistema": "Portais",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 90,
+      "condicoes": {
+        "servico": [
+          "Portais",
+          "Portal Light COM",
+          "Equipe Transformação Digital"
+        ],
+        "keywords": [
+          "liberar perfil",
+          "acesso municipio",
+          "vincular prefeitura",
+          "cadastro prefeitura",
+          "perfil portal ip",
+          "associar prefeitura"
+        ]
+      }
+    },
+    {
+      "id": "POR_03",
+      "motivo": "Falha de carga ou extração no Portal IP",
+      "grupo": "Rotinas de Carga e Batch",
+      "sistema": "Portais",
+      "tier": "Piloto de Triagem",
+      "fit_snoc": 70,
+      "condicoes": {
+        "servico": [
+          "Portais",
+          "Portal Light COM",
+          "Equipe Transformação Digital"
+        ],
+        "keywords": [
+          "falha de carga",
+          "dados desatualizados",
+          "relatorio nao gera",
+          "erro extracao",
+          "consumo ip",
+          "extracao travada"
+        ]
+      }
+    },
+    {
+      "id": "POR_04",
+      "motivo": "Instabilidade e lentidão nos portais",
+      "grupo": "Disponibilidade e Desempenho",
+      "sistema": "Portais",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 90,
+      "condicoes": {
+        "servico": [
+          "Portal Colaborador",
+          "Portal Light COM",
+          "Portais",
+          "Intranet",
+          "Equipe Transformação Digital"
+        ],
+        "keywords": [
+          "lentidao portal",
+          "portal fora do ar",
+          "erro 500",
+          "erro 503",
+          "instabilidade portal",
+          "pagina em branco"
+        ]
+      }
+    },
+    {
+      "id": "POR_05",
+      "motivo": "Manutenção corretiva e evolução de tela",
+      "grupo": "Evolução e Desenvolvimento",
+      "sistema": "Portais",
+      "tier": "Manter Especialista",
+      "fit_snoc": 20,
+      "condicoes": {
+        "servico": [
+          "Portal Colaborador",
+          "Portal Light COM",
+          "Portais",
+          "Equipe Transformação Digital"
+        ],
+        "keywords": [
+          "alterar layout",
+          "ajuste de codigo",
+          "novo relatorio",
+          "bug funcionalidade",
+          "customizacao portal",
+          "nova tela"
+        ]
+      }
+    },
+    {
+      "id": "FPW_01",
+      "motivo": "Reset de senha e acesso ao FPW",
+      "grupo": "Acesso e Autenticação",
+      "sistema": "Folha FPW",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 95,
+      "condicoes": {
+        "servico": [
+          "Folha FPW",
+          "FPW",
+          "GEIC",
+          "Equipe Folha FPW"
+        ],
+        "keywords": [
+          "senha",
+          "login",
+          "logon",
+          "acesso fpw",
+          "desbloque",
+          "bloqueado"
+        ]
+      }
+    },
+    {
+      "id": "FPW_02",
+      "motivo": "Orientar consulta a informe e ponto",
+      "grupo": "Atendimento ao Colaborador",
+      "sistema": "Folha FPW",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 90,
+      "condicoes": {
+        "servico": [
+          "Folha FPW",
+          "FPW",
+          "Equipe Folha FPW"
+        ],
+        "keywords": [
+          "informe",
+          "rendimentos",
+          "espelho de ponto",
+          "holerite",
+          "contracheque"
+        ]
+      }
+    },
+    {
+      "id": "FPW_03",
+      "motivo": "Tratar divergência no espelho de ponto",
+      "grupo": "Atendimento ao Colaborador",
+      "sistema": "Folha FPW",
+      "tier": "Piloto de Triagem",
+      "fit_snoc": 60,
+      "condicoes": {
+        "servico": [
+          "Folha FPW",
+          "FPW",
+          "Equipe Folha FPW"
+        ],
+        "keywords": [
+          "ponto divergente",
+          "ajuste de marcacao",
+          "banco de horas",
+          "batida nao registrada"
+        ]
+      }
+    },
+    {
+      "id": "FPW_04",
+      "motivo": "Ajuste de cálculo e regras da folha",
+      "grupo": "Recursos Humanos e Folha",
+      "sistema": "Folha FPW",
+      "tier": "Manter Especialista",
+      "fit_snoc": 20,
+      "condicoes": {
+        "servico": [
+          "Folha FPW",
+          "FPW",
+          "Equipe Folha FPW"
+        ],
+        "keywords": [
+          "calculo de ferias",
+          "rescisao",
+          "inss",
+          "irrf",
+          "encargos",
+          "formula de calculo",
+          "dissidio"
+        ]
+      }
+    },
+    {
+      "id": "WEB_01",
+      "motivo": "Reset de senha e acesso ao Websupply",
+      "grupo": "Acesso e Autenticação",
+      "sistema": "Websupply",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 95,
+      "condicoes": {
+        "servico": [
+          "Websupply",
+          "Equipe Sistemas"
+        ],
+        "keywords": [
+          "senha",
+          "login",
+          "logon",
+          "acesso websupply",
+          "desbloque",
+          "bloqueio fornecedor"
+        ]
+      }
+    },
+    {
+      "id": "WEB_02",
+      "motivo": "Substituir aprovador em pedido/fluxo",
+      "grupo": "Governança e Fluxos de Compra",
+      "sistema": "Websupply",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 85,
+      "condicoes": {
+        "servico": [
+          "Websupply",
+          "Equipe Sistemas"
+        ],
+        "keywords": [
+          "troca de aprovador",
+          "substituir aprovador",
+          "aprovador ausente",
+          "ferias aprovador",
+          "alcarada"
+        ]
+      }
+    },
+    {
+      "id": "WEB_03",
+      "motivo": "Liberar centro de custo no Websupply",
+      "grupo": "Governança e Fluxos de Compra",
+      "sistema": "Websupply",
+      "tier": "Piloto de Triagem",
+      "fit_snoc": 70,
+      "condicoes": {
+        "servico": [
+          "Websupply",
+          "Equipe Sistemas"
+        ],
+        "keywords": [
+          "centro de custo",
+          "liberar centro de custo",
+          "vincular cc",
+          "associar cc"
+        ]
+      }
+    },
+    {
+      "id": "WEB_04",
+      "motivo": "Tratar erro de integração SAP/Websupply",
+      "grupo": "Integração e Mensageria",
+      "sistema": "Websupply",
+      "tier": "Manter Especialista",
+      "fit_snoc": 30,
+      "condicoes": {
+        "servico": [
+          "Websupply",
+          "Equipe Sistemas"
+        ],
+        "keywords": [
+          "erro integracao",
+          "pedido nao migrou",
+          "nao espelhou sap",
+          "falha de interface"
+        ]
+      }
+    },
+    {
+      "id": "HEM_01",
+      "motivo": "Reprocessar leitura e carga no Hemera",
+      "grupo": "Telemetria e Medição",
+      "sistema": "HEMERA",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 90,
+      "condicoes": {
+        "servico": [
+          "HEMERA (Telemetria)",
+          "HEMERA C&I",
+          "HEMERA FRONTEIRA",
+          "HEMERA RESIDENCIAL",
+          "Equipe Telemetria"
+        ],
+        "keywords": [
+          "reprocessamento",
+          "reprocessar",
+          "forcar leitura",
+          "carga de medicao",
+          "coleta pendente"
+        ]
+      }
+    },
+    {
+      "id": "HEM_02",
+      "motivo": "Verificar comunicação de medidor C&I",
+      "grupo": "Telemetria e Medição",
+      "sistema": "HEMERA",
+      "tier": "Quick Win (Absorver)",
+      "fit_snoc": 90,
+      "condicoes": {
+        "servico": [
+          "HEMERA (Telemetria)",
+          "HEMERA C&I",
+          "HEMERA FRONTEIRA",
+          "Equipe Telemetria"
+        ],
+        "keywords": [
+          "sem comunicacao",
+          "falha de modem",
+          "sinal fraco",
+          "medidor mudo",
+          "link 4g"
+        ]
+      }
+    },
+    {
+      "id": "HEM_03",
+      "motivo": "Tratar divergência de medição no SAP",
+      "grupo": "Telemetria e Medição",
+      "sistema": "HEMERA",
+      "tier": "Piloto de Triagem",
+      "fit_snoc": 65,
+      "condicoes": {
+        "servico": [
+          "HEMERA (Telemetria)",
+          "HEMERA C&I",
+          "Equipe Telemetria"
+        ],
+        "keywords": [
+          "divergencia de leitura",
+          "nao migrou sap",
+          "leitura rejeitada",
+          "consistencia de medicao"
+        ]
+      }
+    },
+    {
+      "id": "HEM_04",
+      "motivo": "Parametrização técnica de concentrador",
+      "grupo": "Engenharia e Medição de Campo",
+      "sistema": "HEMERA",
+      "tier": "Manter Especialista",
+      "fit_snoc": 20,
+      "condicoes": {
+        "servico": [
+          "HEMERA (Telemetria)",
+          "Equipe Telemetria"
+        ],
+        "keywords": [
+          "configurar concentrador",
+          "firmware",
+          "parametrizacao",
+          "protocolo abnt",
+          "troca de chave"
+        ]
+      }
+    }
+  ]
+}
