@@ -2,7 +2,7 @@ name: Atualização Diária D-1 Dashboard SNOC
 
 on:
   schedule:
-    # Executa todos os dias às 05:00 UTC (02:00 BRT - Horário de Brasília)
+    # Todos os dias às 05:00 UTC (02:00 BRT - Horário de Brasília)
     - cron: '0 5 * * *'
   workflow_dispatch:
   push:
@@ -14,7 +14,7 @@ on:
       - '.github/workflows/**'
 
 permissions:
-  contents: write
+  contents: read
   pages: write
   id-token: write
 
@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout do Repositório
@@ -44,8 +44,15 @@ jobs:
           JIRA_BASE_URL: ${{ secrets.JIRA_BASE_URL }}
           JIRA_USER_EMAIL: ${{ secrets.JIRA_USER_EMAIL }}
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: python -u scripts/generate_dashboard.py
+
+      - name: Conferir HTML gerado
         run: |
-          python scripts/generate_dashboard.py
+          if [ ! -s public/index.html ]; then
+            echo "::error::public/index.html não foi gerado ou está vazio."
+            exit 1
+          fi
+          ls -lh public
 
       - name: Configurar GitHub Pages
         uses: actions/configure-pages@v5
@@ -54,7 +61,15 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: 'public'
+          retention-days: 1
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy no GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
