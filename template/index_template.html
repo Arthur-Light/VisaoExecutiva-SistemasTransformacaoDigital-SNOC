@@ -355,10 +355,10 @@ function janela(ms){
   return (h>=8&&h<=17)?JAN.COM:JAN.NOT; // 08:00:00–17:59:59
 }
 
-/* ============================== taxonomia v1.1 ============================== */
+/* ============================== taxonomia (taxonomia_regras.json; regras embutidas são o padrão de segurança) ============================== */
 const SV={OFS:["OFS (wfm)","OFS"],SAP:["SAP CCS","SAP ECC","SAP"],SW:["SMALLWORLD (GIS)","GEO INSPECTOR","Smallworld"],GDIS:["GDIS","GDIS DEV"],LP:["Light +","Light+"],POR:["Portais","Portal IP","Portal Colaborador","Portal Light COM","Intranet"],FPW:["Folha FPW","FPW","GEIC"],WEB:["Websupply"],HEM:["HEMERA (Telemetria)","HEMERA C&I","HEMERA FRONTEIRA","HEMERA RESIDENCIAL","HEMERA"]};
 const SVN={OFS:"OFS",SAP:"SAP (CCS/ECC)",SW:"Smallworld (GIS)",GDIS:"GDIS",LP:"Light+",POR:"Portais",FPW:"Folha FPW",WEB:"Websupply",HEM:"Hemera"};
-const REGRAS=[
+const REGRAS_PADRAO=[
 ["OFS_01","Vincular ou liberar balde no OFS","Gestão de recursos e baldes","QW",90,"OFS",["balde","baldes","visao de balde","inclusao de balde","vincular balde","recurso sem balde"]],
 ["OFS_02","Reset de senha e acesso ao OFS","Acesso e autenticação","QW",95,"OFS",["senha","login","logon","acesso ofs","bloque","desbloque","perfil campo"]],
 ["OFS_03","Liberar viatura, recurso ou turno","Operação de campo e despacho","QW",85,"OFS",["viatura","recurso","placa","equipe presa","fechar turno","abrir turno","troca de equipe"]],
@@ -405,7 +405,7 @@ const REGRAS=[
 ["HEM_04","Parametrização técnica de concentrador","Regulatório e engenharia","ME",20,"HEM",["configurar concentrador","firmware","parametrizacao","protocolo abnt","troca de chave"]]
 ];
 // Atividades específicas do Catálogo de Serviços (camada 3)
-const CATALOGO={
+const CATALOGO_PADRAO={
 "liberar acesso":["Liberar acesso em sistema","Acesso e autenticação","QW",90],
 "reset de senha":["Reset de senha em sistema","Acesso e autenticação","QW",95],
 "alarme de monitoracao":["Tratar alarme de monitoração","Monitoração e disponibilidade","QW",95],
@@ -421,11 +421,37 @@ const CATALOGO={
 "melhoria":["Desenvolver melhoria ou nova funcionalidade","Evolução e desenvolvimento","ME",10]
 };
 const GENERICAS=new Set(["","outros","outro","duvidas","duvida","diversos"]);
-const RULES=REGRAS.map((r,i)=>({id:r[0],motivo:r[1],grupo:r[2],tier:TIERS[r[3]],fit:r[4],sis:SVN[r[5]],sv:SV[r[5]],svN:SV[r[5]].map(norm),
-  kws:r[6].map(k=>({k,re:new RegExp("(^|[^a-z0-9])"+reEsc(k)+(k.length<=4?"(?![a-z0-9])":""))})),i}));
-const MOTIVO_INFO=new Map();
-RULES.forEach(r=>MOTIVO_INFO.set(r.motivo,{grupo:r.grupo,tier:r.tier,fit:r.fit}));
-Object.values(CATALOGO).forEach(c=>{if(!MOTIVO_INFO.has(c[0]))MOTIVO_INFO.set(c[0],{grupo:c[1],tier:TIERS[c[2]],fit:c[3]});});
+let REGRAS=[],RULES=[],CATALOGO={},MOTIVO_INFO=new Map(),TAX={fonte:"regras embutidas",versao:"1.1",data:"2026-11-29",sistemas:0,avisos:[]};
+const tierCod=v=>{if(typeof v==="number")return ["QW","PI","ME"][v]||"NA";const u=String(v||"").trim().toUpperCase();if(TIERS[u])return u;const x=norm(v);if(x.includes("quick"))return "QW";if(x.includes("piloto"))return "PI";if(x.includes("manter")||x.includes("especialista"))return "ME";return "NA";};
+const kwRe=k=>new RegExp("(^|[^a-z0-9])"+reEsc(k)+(k.length<=4?"(?![a-z0-9])":""));
+function compilarTaxonomia(regras,catalogo,sistemas){
+  const SIS=sistemas||{};
+  RULES=regras.map((r,i)=>{const cod=r.sistema||"",si=SIS[cod]||{};
+    const sv=(r.servicos&&r.servicos.length?r.servicos:(si.servicos&&si.servicos.length?si.servicos:(SV[cod]||[]))).map(String);
+    const kws=[...new Set((r.keywords||[]).map(k=>norm(k).trim()).filter(Boolean))];
+    return {id:String(r.id||("R"+(i+1))),motivo:String(r.motivo||"").trim(),grupo:String(r.grupo||"Sem grupo"),tier:TIERS[tierCod(r.tier)],fit:Number(r.fit)||0,
+      sis:si.nome||SVN[cod]||cod||sv[0]||"",sv,svN:sv.map(norm),kws:kws.map(k=>({k,re:kwRe(k)})),i};})
+    .filter(r=>{const ok=r.motivo&&r.kws.length&&r.svN.length;if(!ok)TAX.avisos.push("Regra "+r.id+" ignorada (sem motivo, palavras-chave ou serviço).");return ok;});
+  REGRAS=RULES;CATALOGO=catalogo;MOTIVO_INFO=new Map();
+  RULES.forEach(r=>{if(!MOTIVO_INFO.has(r.motivo))MOTIVO_INFO.set(r.motivo,{grupo:r.grupo,tier:r.tier,fit:r.fit});});
+  Object.values(CATALOGO).forEach(c=>{if(!MOTIVO_INFO.has(c[0]))MOTIVO_INFO.set(c[0],{grupo:c[1],tier:TIERS[c[2]]||TIERS.NA,fit:c[3]});});
+  TAX.sistemas=new Set(RULES.map(r=>r.sis)).size;
+}
+function aplicarTaxonomia(tax){
+  TAX.avisos=[];
+  if(tax&&Array.isArray(tax.regras)&&tax.regras.length){
+    const regras=tax.regras.map(r=>Array.isArray(r)?{id:r[0],motivo:r[1],grupo:r[2],tier:r[3],fit:r[4],sistema:r[5],keywords:r[6]}:
+      {id:r.id,motivo:r.motivo,grupo:r.grupo,tier:r.tier,fit:(r.fit_snoc!=null?r.fit_snoc:r.fit),sistema:r.sistema,
+       servicos:r.servicos||(r.condicoes&&r.condicoes.servico),keywords:r.keywords||(r.condicoes&&r.condicoes.keywords)});
+    const cat={};Object.entries(tax.catalogo||{}).forEach(([k,v])=>{if(!v)return;cat[norm(k)]=Array.isArray(v)?[v[0],v[1],tierCod(v[2]),Number(v[3])||0]:[v.motivo,v.grupo||"Catálogo",tierCod(v.tier),Number(v.fit_snoc!=null?v.fit_snoc:v.fit)||0];});
+    compilarTaxonomia(regras,Object.keys(cat).length?cat:CATALOGO_PADRAO,tax.sistemas);
+    if(RULES.length){TAX.fonte="taxonomia_regras.json";TAX.versao=String(tax.versao||"?");TAX.data=String(tax.data_atualizacao||tax.data||"");return;}
+    TAX.avisos.push("Nenhuma regra válida em taxonomia_regras.json; usando as regras embutidas.");
+  }
+  compilarTaxonomia(REGRAS_PADRAO.map(r=>({id:r[0],motivo:r[1],grupo:r[2],tier:r[3],fit:r[4],sistema:r[5],keywords:r[6]})),CATALOGO_PADRAO,null);
+  TAX.fonte="regras embutidas";TAX.versao="1.1";TAX.data="2026-11-29";
+}
+aplicarTaxonomia(null);
 
 function classificar(t){
   // 1. Correção manual (gabarito) — nunca é sobrescrita
@@ -568,6 +594,7 @@ let D=null,U=[],A=[],META={},DIAG={};
 const TIPO_SR="Requisição de Serviço",TIPO_INC="Incidente",TIPO_PADRAO=[TIPO_SR,TIPO_INC];const tipoCanon=n=>{const raw=String(n||"").trim(),x=norm(raw);if(x==="service request"||x==="requisicao de servico")return TIPO_SR;if(x==="incident"||x==="incidente")return TIPO_INC;return raw||"Sem tipo";};const tipoCod=n=>{const c=tipoCanon(n);return c===TIPO_SR?"SR":(c===TIPO_INC?"INC":"OUT");};
 const prioN=p=>{const x=norm(p);return (x==="low"||x==="baixa")?"Baixa":((x==="medium"||x==="media")?"Média":p);};
 function preparar(data){
+  aplicarTaxonomia(data.taxonomia);
   D=data;META=data.meta||{};DIAG={foraBase:0,semFila:0,passIgnoradas:0,tickets:0};
   const areaCod=g=>{const x=norm(g);if(x.includes("snoc"))return "SNOC";if(x.includes("transforma"))return "TD";if(x.includes("sistema"))return "SIS";return null;};
   const FILAS=new Map((data.filas||[]).map(f=>[f.nome,areaCod(f.gerencia)]));
@@ -578,7 +605,7 @@ function preparar(data){
     const c=Date.parse(t.criado), rs=t.resolvido?Date.parse(t.resolvido):null;
     if(isNaN(c)){DIAG.foraBase++;continue;}
     const fa=FILAS.get(t.fila);let area,colab=NAO_SNOC;
-    if(fa==="SNOC"){const col=snocAt(t.responsavel,c);if(!col){DIAG.foraBase++;continue;}area=AREA.SNOC;colab=col;}
+    if(fa==="SNOC"){area=AREA.SNOC;colab=snocAt(t.responsavel,c)||NAO_SNOC;}
     else if(fa==="SIS"||fa==="TD")area=AREA[fa];
     else{DIAG.semFila++;continue;}
     const cl=classificar(t), d=brt(c);
@@ -593,7 +620,7 @@ function preparar(data){
     for(const p of ps){
       const pa=FILAS.get(p.fila);let pArea,pCol=NAO_SNOC;
       if(pa==="SIS"||pa==="TD")pArea=AREA[pa];
-      else if(pa==="SNOC"){const col=snocAt(p.responsavel,c);if(!col){DIAG.passIgnoradas++;continue;}pArea=AREA.SNOC;pCol=col;}
+      else if(pa==="SNOC"){pArea=AREA.SNOC;pCol=snocAt(p.responsavel,c)||NAO_SNOC;}
       else{DIAG.passIgnoradas++;continue;}
       const fim=p.fim?Date.parse(p.fim):null;
       A.push({...base,area:pArea,fila:p.fila,colab:pCol,janela:janela(fim),ref:fim,resp:p.responsavel||"",ini:Date.parse(p.inicio)});
@@ -659,7 +686,7 @@ function renderHeader(){
   $("#atualizado").textContent="Atualizado em "+(META.gerado_em?dataHoraBR(Date.parse(META.gerado_em)):"—");
   document.querySelectorAll("[data-modo]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.modo===S.modo)));
   document.querySelectorAll("[data-tipo]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.tipo==="Todos"?!S.sel.tipoTk.size:S.sel.tipoTk.has(b.dataset.tipo==="SR"?TIPO_SR:TIPO_INC))));
-  $("#foot").innerHTML='<span>Taxonomia v'+esc(META.taxonomia_versao||"1.1")+' · '+esc(META.taxonomia_data?dataBR(Date.parse(META.taxonomia_data+"T12:00:00-03:00")):"29/11/2026")+'</span><span>'+REGRAS.length+' regras aprovadas · '+Object.keys(CATALOGO).length+' atividades de catálogo mapeadas</span><span>Prioridades Baixa e Média · criados a partir de 01/01/2026</span>';
+  $("#foot").innerHTML='<span>Taxonomia v'+esc(TAX.versao)+(TAX.data?' · '+esc(dataBR(Date.parse(TAX.data+"T12:00:00-03:00"))):'')+' · '+esc(TAX.fonte)+'</span><span>'+REGRAS.length+' regras aprovadas · '+Object.keys(CATALOGO).length+' atividades de catálogo mapeadas</span><span>Prioridades Baixa e Média · criados a partir de 01/01/2026</span>';
 }
 function renderFbar(){
   const vis=DIMS.filter(([d])=>!HIDDEN.has(d)).concat(S.more?DIMS.filter(([d])=>HIDDEN.has(d)):[]);
@@ -852,24 +879,24 @@ function exportCSV(){
 const JQL=`created >= "2026-01-01"
 AND priority in ("Baixa", "Média", "Low", "Medium")
 AND (
-  -- Gerências de Sistemas e de Transformação Digital (filas pela gerência no Catálogo)
-  "Fila Equipe" in aqlFunction("objectType = Equipe AND CoordenacaoTI.Key IN (EI-86184, EI-86185, EI-86182, EI-25793)")
-  OR "Fila Equipe" in ("ari:cloud:cmdb::object/81795418-b994-4975-84b2-1550bd659725/34090")  -- Equipe Sistemas → Gerência de Sistemas
-  -- SNOC: encerrado na Fila Equipe SNOC, com colaborador do SNOC como responsável, desde a admissão
-  OR ("Fila Equipe" in aqlFunction("objectType = Equipe AND Name = \\"Equipe SNOC\\"") AND (
-       (assignee in ("712020:655fe963-0a05-4ff8-8081-3e0bafc32cdb", "712020:041459b8-5343-46de-bf97-b31188015a73", "712020:80b24cd7-dd46-43c5-9e81-ba99725d53dd", "712020:5bd6dba2-40a3-46b5-a83f-cf00db09fd8b", "712020:b251d16c-6412-4110-8277-b53c362391d5", "712020:140a052f-523f-4658-bd2b-4f8e71d27b9d", "712020:783c9ee1-41c1-49eb-a13c-fcf827cff583", "712020:dae2d8d3-beeb-4fd5-aa1b-37f28fd677af", "712020:f583790a-8b5f-4c33-9ee6-0834d539fed5", "712020:95dbe47c-974e-45e4-8196-e23b9bb381bc", "712020:adf44aaf-bf0f-4489-92e9-deaf9d4c4ff3") AND created >= "2026-01-01")
-    OR (assignee in ("712020:354b19ea-d3ab-46cf-b7ab-89d2e82d093c", "712020:d4659e8f-6477-4162-8180-5ce658703edc", "712020:f7fbde81-6bc7-4311-9ce0-7e36ea87bc0f") AND created >= "2026-04-01")
-    OR (assignee in ("712020:f553e529-a76f-4a57-9300-ce146501edb2", "712020:f264a2b9-9d56-42b0-9b73-f383ed3727ba") AND created >= "2026-05-01")
-    OR (assignee in ("712020:155007e8-ab9d-43f3-9cb5-4a023c7a8ded", "712020:340e3e9a-011c-4ad6-be1d-6be2853ae88b") AND created >= "2026-06-01")
-    OR (assignee in ("712020:60e8d181-77fc-4942-aba8-77448ad13bc2") AND created >= "2026-07-01")
-    OR (assignee in ("6319fc7655b0a9e29f1c897c", "70121:f9748a51-787e-40f6-bf4b-a011f34c7f65") AND created >= "2026-08-01")
-    OR (assignee in ("712020:5ed86317-2c80-4b93-bc79-3d39a19ba020", "712020:e82aad02-06a8-41b5-ac5f-baa93f16bd4a") AND created >= "2026-09-01")
-  ))
+  -- Gerência de Sistemas: coordenações EI-86184 e EI-86185 + Equipe Sistemas (objeto 34090)
+  "Fila Equipe" in aqlFunction("objectType = Equipe AND CoordenacaoTI.Key IN (EI-86184, EI-86185)")
+  OR "Fila Equipe" in aqlFunction("objectType = Equipe AND objectId = 34090")
+  -- Gerência de Transformação Digital: coordenações EI-86182 e EI-25793
+  OR "Fila Equipe" in aqlFunction("objectType = Equipe AND CoordenacaoTI.Key IN (EI-86182, EI-25793)")
+  -- SNOC: tudo o que está na Fila Equipe SNOC (objeto 51747), com qualquer responsável
+  OR "Fila Equipe" in aqlFunction("objectType = Equipe AND objectId = 51747")
 )
+-- Incidente de Monitoração só entra se foi tratado por alguém
+AND NOT (issuetype = "Incidente de Monitoração" AND assignee is EMPTY AND NOT assignee CHANGED
+         AND issueLinkType is EMPTY AND parent is EMPTY)
 ORDER BY created DESC`;
 const CONTRATO=`{
   "meta":   { "gerado_em": "2026-11-29T21:00:00-03:00", "jira_base": "https://grupolight.atlassian.net/browse/",
-              "taxonomia_versao": "1.1", "taxonomia_data": "2026-11-29", "demo": false },
+              "taxonomia_versao": "1.2", "taxonomia_data": "2026-12-03", "demo": false },
+  "taxonomia": { "versao": "1.2", "data_atualizacao": "2026-12-03", "sistemas": { "OFS": { "nome": "OFS", "servicos": ["OFS (wfm)", "OFS"] } },
+                 "regras": [ { "id": "OFS_01", "motivo": "...", "grupo": "...", "tier": "QW|PI|ME", "fit_snoc": 90, "sistema": "OFS", "keywords": ["..."] } ],
+                 "catalogo": { "liberar acesso": { "motivo": "...", "grupo": "...", "tier": "QW", "fit_snoc": 90 } } },
   "filas":  [ { "nome": "Equipe OFS", "gerencia": "Gerência de Transformação Digital", "coordenacao": "..." } ],
   "snoc":   [ { "nome": "Edson", "inicio": "2026-09-01", "contas": ["<accountId Minsait>", "<accountId Neoris>"] } ],
   "tickets":[ { "key": "...", "resumo": "...", "descricao": "...", "tipo": "Requisição de Serviço", "prioridade": "Média",
@@ -885,14 +912,14 @@ function renderMeto(){
   const rq=norm(S.rq||"");
   const rules=RULES.filter(r=>!rq||norm(r.id+" "+r.motivo+" "+r.sis+" "+r.kws.map(k=>k.k).join(" ")).includes(rq));
   $("#tab-meto").innerHTML='<div class="g c2 md">'+
-   '<div class="card"><h3>1. Base de dados</h3><ul><li><b>Período:</b> chamados criados a partir de 01/01/2026 até a data de atualização, abertos e fechados.</li><li><b>Prioridade:</b> Baixa e Média, incluindo os equivalentes em inglês (Low e Medium), exibidos como Baixa e Média.</li><li><b>Gerências:</b> as filas entram pela gerência a que pertencem no Catálogo de Serviços, inclusive filas sem coordenação. Assim, filas novas ou futuras de cada gerência entram sem mudar o filtro. A fila Equipe Sistemas pertence à Gerência de Sistemas.</li><li><b>SNOC:</b> conta somente o que foi <b>encerrado na Fila Equipe SNOC</b> com um colaborador do SNOC como responsável, a partir do mês de admissão (ou de 01/01/2026, se a admissão for anterior). Tickets atribuídos a colaboradores do SNOC fora da fila SNOC não entram; eles são tratados no painel de exceções.</li><li><b>Fora do escopo:</b> a Coordenação de Arquitetura de TI e Automação (RPA, SRE, Integração e Alchemy) responde à Superintendência e não pertence a nenhuma das duas gerências.</li><li><b>Tipo de Ticket:</b> filtro com seleção múltipla pelos tipos de item do Jira (Requisição de Serviço, Incidente, Incidente de Monitoração, Grupo Suporte, Especificação, Desenvolvimento e outros). Por padrão, o painel abre com <b>Requisição de Serviço + Incidente</b>, o recorte da análise inicial. Incidente de Monitoração é um tipo separado e não entra em “Incidentes”. Os botões do cabeçalho são atalhos do mesmo filtro, e “Todos os tickets” libera todos os tipos.</li></ul><pre id="jql">'+esc(JQL)+'</pre><button type="button" class="btn" id="copiar">Copiar JQL</button><p class="note">Validar no Catálogo o nome do objeto da Fila Equipe SNOC e se as chaves de coordenação cobrem todas as filas ligadas diretamente às gerências.</p></div>'+
-   '<div class="card"><h3>2. Contagem e atribuição de área</h3><ul><li><b>Chamados únicos:</b> cada ticket conta uma vez, para a fila e o responsável no encerramento (ou os atuais, se estiver aberto).</li><li><b>Atendimentos:</b> cada passagem por uma Fila Equipe conta uma vez, para quem atuou naquela passagem. Passagens em filas fora das duas gerências e do SNOC não contam.</li><li><b>Área (uma por item):</b> SNOC se a fila for a Fila Equipe SNOC com responsável do SNOC dentro da janela de admissão; caso contrário, a gerência da fila. Por isso SNOC + Sistemas + Transformação Digital = Total, e a rosca reflete exatamente o volume filtrado.</li><li><b>Multisseleção:</b> todos os filtros, cards, barras, colunas, legendas e linhas de tabela filtram todas as abas. Cada gráfico mostra seus próprios valores não selecionados em transparência para permitir somar seleções.</li><li><b>Filtros de estrutura:</b> Área, Fila Equipe, Sistema / serviço e Atividade do catálogo ficam recolhidos em “Mais filtros”. Seleções feitas neles, ou por clique nos gráficos, continuam valendo e aparecem como etiquetas.</li><li><b>Resetar filtros:</b> limpa os filtros e a busca do Explorador e volta o Tipo de Ticket para o padrão (Requisição de Serviço + Incidente). A contagem e a aba atual são mantidas.</li><li><b>Chaves dos chamados:</b> com a base real, a chave abre o chamado no Jira em nova aba. Nos dados de demonstração, as chaves DEMO-xxxxx são fictícias e não têm link.</li></ul><h3 style="margin-top:14px">Janela de admissão do SNOC</h3><div class="tw"><table><thead><tr><th>Início da contagem</th><th>Colaboradores</th></tr></thead><tbody>'+[...grp.entries()].sort().map(([d,ns])=>'<tr><td class="r">'+d.slice(8)+'/'+d.slice(5,7)+'/'+d.slice(0,4)+'</td><td>'+esc(ns.join(", "))+'</td></tr>').join("")+'</tbody></table></div><p class="note">Anael e Edson têm duas contas cada; as duas contam para o mesmo colaborador.</p></div>'+
+   '<div class="card"><h3>1. Base de dados</h3><ul><li><b>Período:</b> chamados criados a partir de 01/01/2026 até a data de atualização, abertos e fechados.</li><li><b>Prioridade:</b> Baixa e Média, incluindo os equivalentes em inglês (Low e Medium), exibidos como Baixa e Média.</li><li><b>Gerências:</b> as filas entram pela gerência a que pertencem no Catálogo de Serviços, inclusive filas sem coordenação. Assim, filas novas ou futuras de cada gerência entram sem mudar o filtro. A fila Equipe Sistemas pertence à Gerência de Sistemas.</li><li><b>SNOC:</b> conta tudo o que foi <b>encerrado na Fila Equipe SNOC</b>, com qualquer responsável. Os colaboradores da planilha aparecem pelo nome, a partir do mês de admissão (ou de 01/01/2026, se a admissão for anterior); os demais aparecem como “Não SNOC”. Tickets atribuídos a colaboradores do SNOC fora da fila SNOC contam para a gerência da fila.</li><li><b>Fora do escopo:</b> a Coordenação de Arquitetura de TI e Automação (RPA, SRE, Integração e Alchemy) responde à Superintendência e não pertence a nenhuma das duas gerências.</li><li><b>Tipo de Ticket:</b> filtro com seleção múltipla pelos tipos de item do Jira (Requisição de Serviço, Incidente, Incidente de Monitoração, Grupo Suporte, Especificação, Desenvolvimento e outros). Por padrão, o painel abre com <b>Requisição de Serviço + Incidente</b>, o recorte da análise inicial. Incidente de Monitoração é um tipo separado e não entra em “Incidentes”. Os botões do cabeçalho são atalhos do mesmo filtro, e “Todos os tickets” libera todos os tipos.</li><li><b>Incidente de Monitoração:</b> entra somente quando foi <b>tratado por alguém</b>: tem responsável, já teve responsável em algum momento, tem vínculo com outro ticket ou tem ticket pai. Alertas automáticos sem responsável e sem vínculo ficam fora da extração. Comentários não são considerados.</li></ul><pre id="jql">'+esc(JQL)+'</pre><button type="button" class="btn" id="copiar">Copiar JQL</button><p class="note">O pipeline executa cada bloco da gerência separadamente, em janelas mensais, e soma os resultados sem repetir chamados.</p></div>'+
+   '<div class="card"><h3>2. Contagem e atribuição de área</h3><ul><li><b>Chamados únicos:</b> cada ticket conta uma vez, para a fila e o responsável no encerramento (ou os atuais, se estiver aberto).</li><li><b>Atendimentos:</b> cada passagem por uma Fila Equipe conta uma vez, para quem atuou naquela passagem. Passagens em filas fora das duas gerências e do SNOC não contam.</li><li><b>Área (uma por item):</b> SNOC se a fila for a Fila Equipe SNOC, com qualquer responsável; caso contrário, a gerência da fila. Por isso SNOC + Sistemas + Transformação Digital = Total, e a rosca reflete exatamente o volume filtrado.</li><li><b>Multisseleção:</b> todos os filtros, cards, barras, colunas, legendas e linhas de tabela filtram todas as abas. Cada gráfico mostra seus próprios valores não selecionados em transparência para permitir somar seleções.</li><li><b>Filtros de estrutura:</b> Área, Fila Equipe, Sistema / serviço e Atividade do catálogo ficam recolhidos em “Mais filtros”. Seleções feitas neles, ou por clique nos gráficos, continuam valendo e aparecem como etiquetas.</li><li><b>Resetar filtros:</b> limpa os filtros e a busca do Explorador e volta o Tipo de Ticket para o padrão (Requisição de Serviço + Incidente). A contagem e a aba atual são mantidas.</li><li><b>Chaves dos chamados:</b> com a base real, a chave abre o chamado no Jira em nova aba. Nos dados de demonstração, as chaves DEMO-xxxxx são fictícias e não têm link.</li></ul><h3 style="margin-top:14px">Janela de admissão do SNOC</h3><div class="tw"><table><thead><tr><th>Início da contagem</th><th>Colaboradores</th></tr></thead><tbody>'+[...grp.entries()].sort().map(([d,ns])=>'<tr><td class="r">'+d.slice(8)+'/'+d.slice(5,7)+'/'+d.slice(0,4)+'</td><td>'+esc(ns.join(", "))+'</td></tr>').join("")+'</tbody></table></div><p class="note">Anael e Edson têm duas contas cada; as duas contam para o mesmo colaborador.</p></div>'+
    '<div class="card"><h3>3. Janela 24x7 e feriados do Rio de Janeiro</h3><ul><li><b>Horário comercial:</b> segunda a sexta, de 08:00:00 a 17:59:59 (Brasília), em dia útil.</li><li><b>Fora do horário (elegível à escala 24x7):</b> noturno/madrugada (18:00:00 a 07:59:59), sábados e domingos (24 h) e feriados oficiais.</li><li><b>Horário de referência:</b> data de resolução em Chamados únicos; <b>fim da passagem</b> em Atendimentos, porque representa o atendimento entregue. Itens sem essa data ficam em “Em aberto”, para que Comercial + Fora + Em aberto = Total.</li><li><b>Precedência:</b> fim de semana, depois feriado, depois faixa horária.</li></ul><div class="tw" style="max-height:260px"><table><thead><tr><th>Data</th><th>Feriado (nacional e estadual RJ · Lei 5.198/2008)</th><th>Dia</th></tr></thead><tbody>'+fer+'</tbody></table></div></div>'+
-   '<div class="card"><h3>4. Classificação que aprende</h3><ol><li><b>Correção manual</b> (gabarito, arquivo <code>scripts/gabarito.csv</code>): nunca é sobrescrita pela automação.</li><li><b>Regra aprovada:</b> palavras-chave no resumo e na descrição, restritas ao serviço da regra. Se mais de uma regra servir, vence a palavra-chave mais específica (mais longa). Termos com até 4 letras exigem palavra inteira.</li><li><b>Atividade específica do catálogo</b> (quando não for “Outros” ou “Dúvidas”).</li><li><b>Modelo treinado com as correções</b>, só com confiança de 80% ou mais (calculado no pipeline).</li><li><b>A revisar:</b> vai para a curadoria semanal. Não existe motivo “Outros”.</li></ol><p><b>Nome do motivo:</b> ação + objeto, até 40 caracteres, sem sigla solta, entendível sem abrir o ticket.</p><p><b>Recomendação:</b> '+tierTag(TIERS.QW)+' POP simples e baixo risco · '+tierTag(TIERS.PI)+' diagnóstico supervisionado antes de escalar · '+tierTag(TIERS.ME)+' risco fiscal, regulatório ou de engenharia · '+tierTag(TIERS.NA)+' ainda sem avaliação.</p><p class="muted">Taxonomia v'+esc(META.taxonomia_versao||"1.1")+': '+RULES.length+' regras ('+qw+' Quick Win, '+pi+' Piloto, '+me+' Manter) em 9 sistemas e '+Object.keys(CATALOGO).length+' atividades de catálogo mapeadas.</p></div>'+
+   '<div class="card"><h3>4. Classificação que aprende</h3><ol><li><b>Correção manual</b> (gabarito, arquivo <code>scripts/gabarito.csv</code>): nunca é sobrescrita pela automação.</li><li><b>Regra aprovada:</b> palavras-chave no resumo e na descrição, restritas ao serviço da regra. Se mais de uma regra servir, vence a palavra-chave mais específica (mais longa). Termos com até 4 letras exigem palavra inteira.</li><li><b>Atividade específica do catálogo</b> (quando não for “Outros” ou “Dúvidas”).</li><li><b>Modelo treinado com as correções</b>, só com confiança de 80% ou mais (calculado no pipeline).</li><li><b>A revisar:</b> vai para a curadoria semanal. Não existe motivo “Outros”.</li></ol><p><b>Nome do motivo:</b> ação + objeto, até 40 caracteres, sem sigla solta, entendível sem abrir o ticket.</p><p><b>Recomendação:</b> '+tierTag(TIERS.QW)+' POP simples e baixo risco · '+tierTag(TIERS.PI)+' diagnóstico supervisionado antes de escalar · '+tierTag(TIERS.ME)+' risco fiscal, regulatório ou de engenharia · '+tierTag(TIERS.NA)+' ainda sem avaliação.</p><p class="muted">Taxonomia v'+esc(TAX.versao)+' ('+esc(TAX.fonte)+'): '+RULES.length+' regras ('+qw+' Quick Win, '+pi+' Piloto, '+me+' Manter) em '+TAX.sistemas+' sistemas e '+Object.keys(CATALOGO).length+' atividades de catálogo mapeadas.</p>'+(TAX.avisos.length?'<p class="note">'+TAX.avisos.map(esc).join('<br>')+'</p>':'')+'<p><b>Onde editar:</b> regras e atividades de catálogo ficam em <code>scripts/taxonomia_regras.json</code>; correções de chamados isolados ficam em <code>scripts/gabarito.csv</code>. A próxima execução D-1 aplica as mudanças. Se o arquivo de regras não vier nos dados, o painel usa as regras embutidas e avisa no rodapé.</p></div>'+
    '</div>'+
    '<div class="card md mt"><div class="ph"><h3>5. Regras aprovadas da taxonomia</h3><input type="search" id="rq" value="'+esc(S.rq||"")+'" placeholder="Buscar regra, motivo ou palavra-chave" aria-label="Buscar regra" style="padding:7px 10px;border-radius:8px;border:1px solid var(--ad-line);background:var(--ad-option);color:var(--ad-ink);font:inherit;min-width:260px"></div><div class="tw" style="max-height:420px"><table><thead><tr><th>ID</th><th>Motivo</th><th>Sistema</th><th>Grupo</th><th>Recomendação</th><th class="r">Fit</th><th>Palavras-chave</th></tr></thead><tbody>'+rules.map(r=>'<tr><td class="num">'+r.id+'</td><td>'+esc(r.motivo)+'</td><td>'+esc(r.sis)+'</td><td>'+esc(r.grupo)+'</td><td>'+tierTag(r.tier)+'</td><td class="r">'+r.fit+'</td><td class="muted">'+esc(r.kws.map(k=>k.k).join(", "))+'</td></tr>').join("")+'</tbody></table></div></div>'+
    '<div class="g c2 md mt"><div class="card"><h3>6. Integração dinâmica</h3><p>O pipeline D-1 no GitHub Actions extrai o Jira com o JQL acima, inclusive o histórico de passagens, e grava o JSON no bloco <code>dados-painel</code> desta página. Sem esse bloco, o painel gera dados de demonstração. Você também pode carregar um JSON no botão “Carregar dados”.</p><pre>'+esc(CONTRATO)+'</pre></div>'+
-   '<div class="card"><h3>7. Controle de qualidade da carga atual</h3><ul><li>Tickets carregados: <b class="num">'+fmt(DIAG.tickets)+'</b></li><li>Descartados por estarem na Fila SNOC sem responsável do SNOC dentro da janela: <b class="num">'+fmt(DIAG.foraBase)+'</b></li><li>Descartados por fila sem gerência mapeada: <b class="num">'+fmt(DIAG.semFila)+'</b></li><li>Passagens ignoradas (fila fora do escopo ou SNOC sem colaborador válido): <b class="num">'+fmt(DIAG.passIgnoradas)+'</b></li><li>Atendimentos gerados: <b class="num">'+fmt(A.length)+'</b></li></ul>'+(META.demo?'<p class="note">Os números atuais são de demonstração, com volumes próximos aos medidos no Jira, para validar layout e regras. Eles não substituem a extração real.</p>':'')+'</div></div>';
+   '<div class="card"><h3>7. Controle de qualidade da carga atual</h3><ul><li>Tickets carregados: <b class="num">'+fmt(DIAG.tickets)+'</b></li><li>Descartados na Fila SNOC (deve ser 0; a Fila SNOC conta com qualquer responsável): <b class="num">'+fmt(DIAG.foraBase)+'</b></li><li>Descartados por fila sem gerência mapeada: <b class="num">'+fmt(DIAG.semFila)+'</b></li><li>Passagens ignoradas (fila fora do escopo ou SNOC sem colaborador válido): <b class="num">'+fmt(DIAG.passIgnoradas)+'</b></li><li>Atendimentos gerados: <b class="num">'+fmt(A.length)+'</b></li></ul>'+(META.demo?'<p class="note">Os números atuais são de demonstração, com volumes próximos aos medidos no Jira, para validar layout e regras. Eles não substituem a extração real.</p>':'')+'</div></div>';
 }
 
 /* ============================== orquestração ============================== */
