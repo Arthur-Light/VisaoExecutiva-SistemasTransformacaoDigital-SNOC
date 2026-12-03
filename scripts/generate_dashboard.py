@@ -1,15 +1,3 @@
-generate_dashboard
-.py
-Created 6 minutes ago by
-
-arthur de almeida da silva NEORIS DO BR
-
-
-Share
-
-
-
-Focus mode
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
