@@ -2,7 +2,6 @@
 # -*- coding: utf-8 -*-
 """
 Estudo de Oportunidades de Shift-Left SNOC - extração D-1 do Jira Cloud.
-
 O que este script faz:
   1. Busca os chamados no Jira (/rest/api/3/search/jql), separando as áreas pela
      Fila Equipe do Catálogo de Serviços. Cada área é buscada em janelas mensais,
@@ -19,7 +18,11 @@ O que este script faz:
      GitHub Pages não publica a versão de demonstração.
   5. Lê as correções manuais da curadoria em scripts/gabarito.csv (chave;motivo) e as
      envia ao painel. Um chamado corrigido nunca é reclassificado pela automação.
-
+  6. Lê as regras de classificação em scripts/taxonomia_regras.json, confere cada regra e
+     envia ao painel. O painel classifica com essas regras (as embutidas são só reserva).
+Incidente de Monitoração: só é extraído quando foi tratado por alguém (tem ou já teve
+responsável, tem vínculo com outro ticket ou tem ticket pai). Alertas automáticos sem
+responsável e sem vínculo ficam fora. Para trazer todos, use MONITORACAO_TODOS=1.
 Tipo de ticket: o nome do tipo de item do Jira é enviado sem agrupar. "Incidente de
 Monitoração" continua sendo um tipo próprio; o painel abre filtrado em
 "Requisição de Serviço" + "Incidente" e os demais tipos ficam disponíveis no filtro.
@@ -50,11 +53,22 @@ JIRA_API_TOKEN = (os.getenv("JIRA_API_TOKEN") or "").strip()
 TEMPLATE_PATH = os.getenv("TEMPLATE_PATH", "template/index_template.html")
 OUTPUT_PATH = os.getenv("OUTPUT_PATH", "public/index.html")
 GABARITO_PATH = os.getenv("GABARITO_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "gabarito.csv"))
+TAXONOMIA_PATH = os.getenv("TAXONOMIA_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "taxonomia_regras.json"))
 
 DATA_INICIO = "2026-01-01"
 PRIORIDADES = '("Baixa", "Média", "Low", "Medium")'
 DESC_MAX = int(os.getenv("DESC_MAX", "200"))       # caracteres da descrição enviados ao painel (0 = não enviar)
 MAX_WORKERS = int(os.getenv("JIRA_WORKERS", "4"))  # consultas simultâneas ao Jira
+
+# Incidente de Monitoração entra só se alguém tratou: tem ou já teve responsável, tem vínculo
+# com outro ticket ou tem ticket pai. Conferido no Jira em 03/12/2026: de 85.896 alertas no
+# escopo, 367 atendem a essa regra.
+TIPO_MONITORACAO = "Incidente de Monitoração"
+EXCLUSAO_MONITORACAO = (
+    f'NOT (issuetype = "{TIPO_MONITORACAO}" AND assignee is EMPTY AND NOT assignee CHANGED '
+    'AND issueLinkType is EMPTY AND parent is EMPTY)'
+)
+MONITORACAO_TODOS = os.getenv("MONITORACAO_TODOS", "0") == "1"
 
 # Campos do Jira (conferidos na instância grupolight)
 CF_FILA_ATUAL = "customfield_12014"   # Fila Equipe (Atual) - texto
@@ -183,8 +197,9 @@ def janelas_mensais():
 
 def buscar_janela(tarefa):
     area, clausula, ini, fim = tarefa
+    filtro_mon = "" if MONITORACAO_TODOS else f" AND {EXCLUSAO_MONITORACAO}"
     jql = (f'created >= "{ini}" AND created < "{fim}" AND priority in {PRIORIDADES} '
-           f'AND {clausula} ORDER BY created ASC')
+           f'AND {clausula}{filtro_mon} ORDER BY created ASC')
     issues, token, vistos = [], None, set()
     while True:
         body = {"jql": jql, "fields": FIELDS, "maxResults": 1000}
@@ -335,6 +350,125 @@ def carregar_gabarito():
     return gab
 
 
+TIERS_OK = ("QW", "PI", "ME", "NA")
+
+
+def _tier(v):
+    """Aceita QW/PI/ME, 0/1/2 (formato antigo) ou texto ("Quick Win (Absorver)")."""
+    if isinstance(v, bool):
+        return "NA"
+    if isinstance(v, (int, float)):
+        return {0: "QW", 1: "PI", 2: "ME"}.get(int(v), "NA")
+    t = str(v or "").strip()
+    if t.upper() in TIERS_OK:
+        return t.upper()
+    x = t.lower()
+    if "quick" in x:
+        return "QW"
+    if "piloto" in x:
+        return "PI"
+    if "manter" in x or "especialista" in x:
+        return "ME"
+    return "NA"
+
+
+def _sem_acento(t):
+    import unicodedata
+    t = unicodedata.normalize("NFD", str(t or ""))
+    return "".join(c for c in t if unicodedata.category(c) != "Mn").lower().strip()
+
+
+def carregar_taxonomia():
+    """Lê scripts/taxonomia_regras.json e devolve a taxonomia conferida, no formato do painel.
+    - Arquivo ausente: aviso no log; o painel usa as regras embutidas.
+    - JSON inválido: a execução falha (o site continua com a versão anterior), com linha e coluna do erro.
+    - Regra inválida: é ignorada, com aviso no log.
+    Também aceita o formato antigo (tier 0/1/2 e "condicoes": {"servico", "keywords"}).
+    """
+    if not os.path.exists(TAXONOMIA_PATH):
+        log(f"AVISO: {TAXONOMIA_PATH} não encontrado. O painel usará as regras embutidas.")
+        return None
+    with open(TAXONOMIA_PATH, encoding="utf-8-sig") as fh:
+        texto = fh.read()
+    try:
+        cfg = json.loads(texto)
+    except ValueError as e:
+        falhar(f"taxonomia_regras.json não é um JSON válido ({e}). Corrija o arquivo; "
+               "o site continua com a versão anterior até a próxima execução sem erro.")
+    if not isinstance(cfg, dict):
+        falhar("taxonomia_regras.json precisa ser um objeto JSON com a lista \"regras\".")
+
+    sistemas = {}
+    for cod, si in (cfg.get("sistemas") or {}).items():
+        if isinstance(si, dict):
+            servicos = [str(x).strip() for x in (si.get("servicos") or []) if str(x).strip()]
+            sistemas[str(cod)] = {"nome": str(si.get("nome") or cod), "servicos": servicos}
+
+    regras, ids, avisos = [], set(), 0
+    for n, r in enumerate(cfg.get("regras") or [], start=1):
+        if not isinstance(r, dict):
+            log(f"  AVISO taxonomia: item {n} da lista de regras não é um objeto; ignorado.")
+            avisos += 1
+            continue
+        cond = r.get("condicoes") or {}
+        rid = str(r.get("id") or f"R{n:03d}").strip()
+        motivo = str(r.get("motivo") or "").strip()
+        keywords = [_sem_acento(k) for k in (r.get("keywords") or cond.get("keywords") or []) if _sem_acento(k)]
+        cod = str(r.get("sistema") or "").strip()
+        servicos = [str(x).strip() for x in (r.get("servicos") or cond.get("servico") or []) if str(x).strip()]
+        if not servicos and cod in sistemas:
+            servicos = sistemas[cod]["servicos"]
+        erro = None
+        if not motivo:
+            erro = "sem motivo"
+        elif len(motivo) > 40:
+            log(f"  AVISO taxonomia {rid}: motivo com mais de 40 caracteres ({len(motivo)}). Mantido, mas revise o nome.")
+        if not erro and not keywords:
+            erro = "sem palavras-chave"
+        if not erro and not servicos:
+            erro = f"sem serviço (o código de sistema '{cod}' não existe em \"sistemas\")"
+        if not erro and rid in ids:
+            erro = "id repetido"
+        if erro:
+            log(f"  AVISO taxonomia {rid}: regra ignorada ({erro}).")
+            avisos += 1
+            continue
+        ids.add(rid)
+        fit = r.get("fit_snoc", r.get("fit", 0))
+        try:
+            fit = max(0, min(100, int(fit)))
+        except (TypeError, ValueError):
+            fit = 0
+        regra = {"id": rid, "motivo": motivo, "grupo": str(r.get("grupo") or "Sem grupo"),
+                 "tier": _tier(r.get("tier")), "fit_snoc": fit, "sistema": cod, "keywords": keywords}
+        if r.get("servicos") or cond.get("servico") or cod not in sistemas:
+            regra["servicos"] = servicos
+        regras.append(regra)
+
+    catalogo = {}
+    for atividade, v in (cfg.get("catalogo") or {}).items():
+        if isinstance(v, list) and len(v) >= 2:
+            v = {"motivo": v[0], "grupo": v[1], "tier": v[2] if len(v) > 2 else "NA", "fit_snoc": v[3] if len(v) > 3 else 0}
+        if not isinstance(v, dict) or not str(v.get("motivo") or "").strip():
+            log(f"  AVISO taxonomia: atividade de catálogo '{atividade}' ignorada (sem motivo).")
+            avisos += 1
+            continue
+        catalogo[_sem_acento(atividade)] = {"motivo": str(v["motivo"]).strip(), "grupo": str(v.get("grupo") or "Catálogo"),
+                                            "tier": _tier(v.get("tier")), "fit_snoc": v.get("fit_snoc", v.get("fit", 0))}
+
+    if not regras:
+        log("AVISO: nenhuma regra válida em taxonomia_regras.json. O painel usará as regras embutidas.")
+        return None
+    versao = str(cfg.get("versao") or "?")
+    data = str(cfg.get("data_atualizacao") or cfg.get("data") or "")[:10]
+    por_tier = {t: sum(1 for r in regras if r["tier"] == t) for t in TIERS_OK}
+    log(f"Taxonomia v{versao} ({data or 'sem data'}): {len(regras)} regras válidas "
+        f"(QW {por_tier['QW']}, PI {por_tier['PI']}, ME {por_tier['ME']}, sem tier {por_tier['NA']}), "
+        f"{len(catalogo)} atividades de catálogo, {avisos} avisos.")
+    return {"versao": versao, "data_atualizacao": data, "sistemas": sistemas,
+            "regras": regras, "catalogo": catalogo}
+
+
 def nome_valor(v):
     if isinstance(v, dict):
         return v.get("value") or v.get("name") or v.get("label") or ""
@@ -438,7 +572,7 @@ def gravar_html(payload):
     return len(html.encode("utf-8"))
 
 
-def conferir_html(esperados):
+def conferir_html(esperados, regras_esperadas=0):
     """Relê o arquivo gerado e garante que o painel vai abrir com os dados reais."""
     with open(OUTPUT_PATH, encoding="utf-8") as fh:
         m = BLOCO.search(fh.read())
@@ -453,7 +587,10 @@ def conferir_html(esperados):
         falhar(f"o HTML gerado tem {n} chamados, mas eram esperados {esperados}. O painel cairia na demonstração.")
     if any(str(t.get("key", "")).startswith("DEMO-") for t in j["tickets"][:50]):
         falhar("o HTML gerado ainda contém chaves DEMO-.")
-    log(f"  Conferência do HTML: OK ({n} chamados reais no bloco de dados).")
+    n_reg = len((j.get("taxonomia") or {}).get("regras") or [])
+    if n_reg != regras_esperadas:
+        falhar(f"o HTML gerado tem {n_reg} regras de taxonomia, mas eram esperadas {regras_esperadas}.")
+    log(f"  Conferência do HTML: OK ({n} chamados reais e {n_reg} regras de taxonomia no bloco de dados).")
 
 
 # ---------------------------------------------------------------------------
@@ -465,6 +602,9 @@ def main():
         falhar("secrets JIRA_USER_EMAIL e/ou JIRA_API_TOKEN não configurados.")
 
     tarefas = [(area, clausula, ini, fim) for area, clausula in ESCOPOS for ini, fim in janelas_mensais()]
+    taxonomia = carregar_taxonomia()
+    log("Incidente de Monitoração: " + ("todos os alertas (MONITORACAO_TODOS=1)." if MONITORACAO_TODOS
+        else "somente os tratados por alguém (responsável atual ou anterior, vínculo ou ticket pai)."))
     log(f"Buscando chamados: {len(ESCOPOS)} escopos x {len(tarefas) // len(ESCOPOS)} meses, "
         f"{MAX_WORKERS} consultas ao mesmo tempo...")
     for area, clausula in ESCOPOS:
@@ -513,15 +653,18 @@ def main():
             "gerado_em": datetime.now(BRT).isoformat(timespec="seconds"),
             "periodo_inicio": DATA_INICIO,
             "jira_base": f"{JIRA_BASE_URL}/browse/",
-            "taxonomia_versao": "1.1",
-            "taxonomia_data": "2026-11-29",
+            "taxonomia_versao": taxonomia["versao"] if taxonomia else "1.1 (embutida)",
+            "taxonomia_data": taxonomia["data_atualizacao"] if taxonomia else "2026-11-29",
+            "monitoracao": "todos" if MONITORACAO_TODOS else "somente tratados",
         },
         "filas": [{"nome": n, "gerencia": g} for n, g in sorted(filas.items())],
         "snoc": SNOC,
         "tickets": tickets,
     }
+    if taxonomia:
+        payload["taxonomia"] = taxonomia
     tamanho = gravar_html(payload)
-    conferir_html(len(tickets))
+    conferir_html(len(tickets), len(taxonomia["regras"]) if taxonomia else 0)
 
     por_area = {}
     for iid in issues:
@@ -534,6 +677,7 @@ def main():
     log("  Por tipo de ticket:")
     for nome, n in sorted(por_tipo.items(), key=lambda x: -x[1]):
         log(f"    {nome}: {n}")
+    log(f"  Incidentes de Monitoração mantidos: {por_tipo.get(TIPO_MONITORACAO, 0)}")
     log(f"  Passagens (atendimentos): {n_pass}")
     log(f"  Filas mapeadas: {len(filas)}")
     log(f"  Tamanho de {OUTPUT_PATH}: {tamanho / 1024 / 1024:.1f} MB")
