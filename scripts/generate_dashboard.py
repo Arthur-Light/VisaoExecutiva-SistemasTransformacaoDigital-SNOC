@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 Estudo de Oportunidades de Shift-Left SNOC - extração D-1 do Jira Cloud.
+
 O que este script faz:
   1. Busca os chamados no Jira (/rest/api/3/search/jql), separando as áreas pela
      Fila Equipe do Catálogo de Serviços. Cada área é buscada em janelas mensais,
@@ -16,6 +17,12 @@ O que este script faz:
      feriados do RJ são aplicados pelo próprio painel.
   4. Confere o HTML gerado. Se os dados reais não estiverem lá, a execução falha e o
      GitHub Pages não publica a versão de demonstração.
+  5. Lê as correções manuais da curadoria em scripts/gabarito.csv (chave;motivo) e as
+     envia ao painel. Um chamado corrigido nunca é reclassificado pela automação.
+
+Tipo de ticket: o nome do tipo de item do Jira é enviado sem agrupar. "Incidente de
+Monitoração" continua sendo um tipo próprio; o painel abre filtrado em
+"Requisição de Serviço" + "Incidente" e os demais tipos ficam disponíveis no filtro.
 """
 
 import json
@@ -42,6 +49,7 @@ JIRA_API_TOKEN = (os.getenv("JIRA_API_TOKEN") or "").strip()
 
 TEMPLATE_PATH = os.getenv("TEMPLATE_PATH", "template/index_template.html")
 OUTPUT_PATH = os.getenv("OUTPUT_PATH", "public/index.html")
+GABARITO_PATH = os.getenv("GABARITO_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "gabarito.csv"))
 
 DATA_INICIO = "2026-01-01"
 PRIORIDADES = '("Baixa", "Média", "Low", "Medium")'
@@ -286,13 +294,45 @@ def texto_adf(no, limite):
     return re.sub(r"\s+", " ", "".join(partes)).strip()[:limite]
 
 
+# Só traduz nomes em inglês que tenham equivalente exato. Não agrupa por trecho do nome:
+# "Incidente de Monitoração" precisa continuar separado de "Incidente".
+TIPOS_EN = {
+    "service request": "Requisição de Serviço",
+    "incident": "Incidente",
+    "problem": "Problema",
+    "sub-task": "Sub-tarefa",
+    "subtask": "Sub-tarefa",
+}
+
+
 def tipo_pt(nome):
-    x = (nome or "").lower()
-    if "service request" in x or "requisi" in x:
-        return "Requisição de Serviço"
-    if "incident" in x or "incid" in x:
-        return "Incidente"
-    return nome or ""
+    nome = (nome or "").strip()
+    return TIPOS_EN.get(nome.lower(), nome)
+
+
+def carregar_gabarito():
+    """Lê scripts/gabarito.csv (separador ; ou ,). Colunas: chave;motivo[;revisado_por;data]."""
+    import csv
+    if not os.path.exists(GABARITO_PATH):
+        log(f"Gabarito não encontrado em {GABARITO_PATH}: nenhuma correção manual aplicada.")
+        return {}
+    with open(GABARITO_PATH, encoding="utf-8-sig", newline="") as fh:
+        texto = fh.read()
+    sep = ";" if texto.count(";") >= texto.count(",") else ","
+    gab = {}
+    for i, linha in enumerate(csv.reader(texto.splitlines(), delimiter=sep), start=1):
+        if not linha or not linha[0].strip() or linha[0].strip().startswith("#"):
+            continue
+        chave = linha[0].strip().upper()
+        if i == 1 and chave in ("CHAVE", "KEY"):
+            continue
+        motivo = linha[1].strip() if len(linha) > 1 else ""
+        if not re.match(r"^[A-Z][A-Z0-9_]+-\d+$", chave) or not motivo:
+            log(f"  AVISO gabarito linha {i}: ignorada (chave ou motivo inválido): {linha}")
+            continue
+        gab[chave] = motivo
+    log(f"Gabarito carregado: {len(gab)} correções manuais.")
+    return gab
 
 
 def nome_valor(v):
@@ -452,6 +492,19 @@ def main():
 
     log("Montando os dados do painel...")
     tickets = [montar_ticket(it, historico.get(iid)) for iid, it in issues.items()]
+    gabarito = carregar_gabarito()
+    aplicadas = 0
+    for t in tickets:
+        motivo = gabarito.get(str(t.get("key") or "").upper())
+        if motivo:
+            t["correcao_manual"] = motivo
+            aplicadas += 1
+    if gabarito:
+        log(f"  Correções manuais aplicadas: {aplicadas} de {len(gabarito)} "
+            f"(as demais chaves não estão no escopo do painel).")
+    por_tipo = {}
+    for t in tickets:
+        por_tipo[t["tipo"] or "(sem tipo)"] = por_tipo.get(t["tipo"] or "(sem tipo)", 0) + 1
     n_pass = sum(len(t["passagens"]) for t in tickets)
 
     payload = {
@@ -478,6 +531,9 @@ def main():
     for a in (GER_SIS, GER_TD, GER_SNOC):
         log(f"  {a}: {por_area.get(a, 0)} chamados")
     log(f"  Total de chamados únicos: {len(tickets)}")
+    log("  Por tipo de ticket:")
+    for nome, n in sorted(por_tipo.items(), key=lambda x: -x[1]):
+        log(f"    {nome}: {n}")
     log(f"  Passagens (atendimentos): {n_pass}")
     log(f"  Filas mapeadas: {len(filas)}")
     log(f"  Tamanho de {OUTPUT_PATH}: {tamanho / 1024 / 1024:.1f} MB")
