@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Estudo de Oportunidades de Shift-Left SNOC — Extrator D-1 Jira Cloud
-Consulta a API REST oficial (/rest/api/3/search/jql), analisa o histórico de passagens com
-tratamento defensivo de nulos, aplica a taxonomia e classifica nas janelas 24x7 (Feriados RJ).
-Gera o payload em memória e injeta diretamente em public/index.html.
+Estudo de Oportunidades de Shift-Left SNOC — Extrator D-1 Jira Cloud (Versão Otimizada)
+- Consulta paginada paralela por janelas mensais via /rest/api/3/search/jql.
+- Carga de histórico em lote de alto desempenho via /rest/api/3/changelog/bulkfetch.
+- Classificação determinística em 4 camadas (taxonomia_regras.json + catálogo + resumo).
+- Janela operacional 24x7 baseada nos Feriados Oficiais RJ 2026 (Lei Estadual 5.198/2008).
+- Geração estável de payload e injeção direta em public/index.html.
 """
 
 import os
 import sys
 import json
 import re
-from datetime import datetime, timezone, timedelta
+import time
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone, timedelta, date
 import requests
 from requests.auth import HTTPBasicAuth
 
@@ -24,6 +29,7 @@ BRT = timezone(timedelta(hours=-3))
 JIRA_BASE_URL = os.getenv("JIRA_BASE_URL", "https://grupolight.atlassian.net").rstrip("/")
 JIRA_USER_EMAIL = os.getenv("JIRA_USER_EMAIL")
 JIRA_API_TOKEN = os.getenv("JIRA_API_TOKEN")
+MAX_WORKERS = int(os.getenv("JIRA_WORKERS", "4"))
 
 if not JIRA_USER_EMAIL or not JIRA_API_TOKEN:
     print("ERRO CRÍTICO: Secrets JIRA_USER_EMAIL ou JIRA_API_TOKEN não configurados.", file=sys.stderr, flush=True)
@@ -34,6 +40,49 @@ HEADERS = {
     "Accept": "application/json",
     "Content-Type": "application/json"
 }
+
+_local = threading.local()
+
+def _sessao():
+    s = getattr(_local, "s", None)
+    if s is None:
+        s = requests.Session()
+        s.auth = AUTH
+        s.headers.update(HEADERS)
+        _local.s = s
+    return s
+
+def _espera(res, tentativa):
+    try:
+        return max(1, int(float(res.headers.get("Retry-After", ""))))
+    except (TypeError, ValueError):
+        return min(60, 5 * tentativa)
+
+def post_jira(path, payload):
+    url = f"{JIRA_BASE_URL}{path}"
+    for tentativa in range(1, 7):
+        try:
+            res = _sessao().post(url, json=payload, timeout=120)
+        except requests.RequestException as e:
+            espera = min(60, 5 * tentativa)
+            print(f"  Falha de conexão ({e}). Retentativa em {espera}s...", flush=True)
+            time.sleep(espera)
+            continue
+
+        if res.status_code == 200:
+            return res.json()
+
+        if res.status_code in (429, 500, 502, 503, 504):
+            espera = _espera(res, tentativa)
+            print(f"  Jira retornou status {res.status_code}. Aguardando {espera}s...", flush=True)
+            time.sleep(espera)
+            continue
+
+        print(f"ERRO FATAL da API Jira ({path}, status {res.status_code}): {res.text[:2000]}", file=sys.stderr, flush=True)
+        sys.exit(1)
+
+    print(f"ERRO FATAL: {path} esgotou 6 tentativas de comunicação.", file=sys.stderr, flush=True)
+    sys.exit(1)
 
 # ---------------------------------------------------------------------------
 # 2. Calendário Oficial de Feriados RJ 2026 (Lei Estadual 5.198/2008 e Nacionais)
@@ -56,15 +105,12 @@ def classificar_janela_24x7(dt_iso: str) -> tuple:
     data_str = dt.strftime("%Y-%m-%d")
     hora = dt.time()
 
-    # Fins de semana (Sábado = 5, Domingo = 6)
     if dt.weekday() in (5, 6):
         return 1, "Fim de Semana"
 
-    # Feriados Oficiais RJ
     if data_str in FERIADOS_RJ_2026:
         return 1, "Feriado RJ"
 
-    # Comercial: Segunda a Sexta das 08:00 às 17:59:59
     h_ini = datetime.strptime("08:00:00", "%H:%M:%S").time()
     h_fim = datetime.strptime("17:59:59", "%H:%M:%S").time()
 
@@ -110,7 +156,7 @@ for idx, m in enumerate(MEMBERS):
         ACCOUNT_TO_PERSON[a] = idx
 
 # ---------------------------------------------------------------------------
-# 4. Taxonomia de Regras
+# 4. Taxonomia de Regras Determinísticas
 # ---------------------------------------------------------------------------
 TAXONOMIA_FILE = os.path.join(os.path.dirname(__file__), "taxonomia_regras.json")
 REGRAS_TAXONOMIA = []
@@ -200,53 +246,104 @@ def classify_ticket(summary: str, servico: str = "", atividade: str = "") -> tup
     return MOTIVOS.index("Outros / demandas diversas"), 2
 
 # ---------------------------------------------------------------------------
-# 5. Consulta à API Oficial do Jira (/rest/api/3/search/jql)
+# 5. Coleta Otimizada (Particionamento Mensal + Changelog em Lote)
 # ---------------------------------------------------------------------------
-def run_jql_search(jql: str, fields: list):
-    url = f"{JIRA_BASE_URL}/rest/api/3/search/jql"
-    all_issues = []
-    next_page_token = None
+CAMPOS_HISTORICO = ["assignee", "customfield_12014"]
 
-    print(f"Executando JQL no Jira Cloud:\n{jql}\n", flush=True)
+def _janelas_mensais(inicio="2026-01-01"):
+    a = date.fromisoformat(inicio)
+    fim = datetime.now(BRT).date() + timedelta(days=1)
+    while a <= fim:
+        b = date(a.year + (a.month == 12), a.month % 12 + 1, 1)
+        yield a.isoformat(), b.isoformat()
+        a = b
 
+def _buscar_janela(base_jql, fields, ini, fim):
+    jql = f'({base_jql}) AND created >= "{ini}" AND created < "{fim}" ORDER BY created ASC'
+    issues, token, vistos = [], None, set()
     while True:
-        payload = {
-            "jql": jql,
-            "maxResults": 100,
-            "fields": fields,
-            "expand": "changelog"
-        }
-        if next_page_token:
-            payload["nextPageToken"] = next_page_token
-
-        res = requests.post(url, auth=AUTH, headers=HEADERS, json=payload, timeout=90)
-
-        if res.status_code != 200:
-            print(f"ERRO FATAL da API Jira (Status {res.status_code}): {res.text}", file=sys.stderr, flush=True)
-            sys.exit(1)
-
-        data = res.json()
-        issues = data.get("issues", [])
-        if not issues:
+        payload = {"jql": jql, "maxResults": 1000, "fields": fields}
+        if token:
+            payload["nextPageToken"] = token
+        data = post_jira("/rest/api/3/search/jql", payload)
+        lote = data.get("issues") or []
+        issues.extend(lote)
+        token = data.get("nextPageToken")
+        if not token or token in vistos or data.get("isLast", False):
             break
+        vistos.add(token)
+    print(f"  {ini[:7]}: {len(issues)} chamados", flush=True)
+    return issues
 
-        all_issues.extend(issues)
-        print(f"  Coletados {len(all_issues)} chamados...", flush=True)
+def _iso(valor):
+    if isinstance(valor, (int, float)):
+        seg = valor / 1000 if valor > 1e11 else valor
+        return datetime.fromtimestamp(seg, tz=timezone.utc).isoformat()
+    return valor or ""
 
-        next_page_token = data.get("nextPageToken")
-        if not next_page_token or data.get("isLast", False):
+def _historico_lote(ids):
+    resultado, token, vistos = {}, None, set()
+    while True:
+        payload = {"issueIdsOrKeys": ids, "fieldIds": CAMPOS_HISTORICO, "maxResults": 1000}
+        if token:
+            payload["nextPageToken"] = token
+        data = post_jira("/rest/api/3/changelog/bulkfetch", payload)
+        for log in data.get("issueChangeLogs") or []:
+            hist = resultado.setdefault(str(log.get("issueId")), [])
+            for h in log.get("changeHistories") or []:
+                if not isinstance(h, dict):
+                    continue
+                h = dict(h)
+                h["created"] = _iso(h.get("created"))
+                itens = []
+                for item in h.get("items") or []:
+                    if isinstance(item, dict):
+                        item = dict(item)
+                        if item.get("fieldId") == "customfield_12014":
+                            item["field"] = "customfield_12014"
+                        itens.append(item)
+                h["items"] = itens
+                hist.append(h)
+        token = data.get("nextPageToken")
+        if not token or token in vistos:
             break
+        vistos.add(token)
+    return resultado
 
-    return all_issues
+def anexar_historico(issues):
+    ids = [str(it["id"]) for it in issues if it.get("id")]
+    lotes = [ids[i:i + 1000] for i in range(0, len(ids), 1000)]
+    print(f"Buscando histórico de fila e responsável em {len(lotes)} lotes paralelos...", flush=True)
+    historico = {}
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
+        for parcial in ex.map(_historico_lote, lotes):
+            for k, v in parcial.items():
+                historico.setdefault(k, []).extend(v)
+    for it in issues:
+        it["changelog"] = {"histories": historico.get(str(it.get("id")), [])}
+    total = sum(len(v) for v in historico.values())
+    print(f"Histórico carregado com sucesso: {total} alterações registradas.", flush=True)
+
+def run_jql_search(jql: str, fields: list):
+    base = re.split(r"\s+ORDER\s+BY\s+", jql, flags=re.I)[0].strip()
+    janelas = list(_janelas_mensais())
+    print(f"Executando a JQL em {len(janelas)} janelas mensais, {MAX_WORKERS} em paralelo...", flush=True)
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as ex:
+        partes = list(ex.map(lambda j: _buscar_janela(base, fields, *j), janelas))
+
+    vistos, issues = set(), []
+    for parte in partes:
+        for it in parte:
+            k = it.get("key")
+            if k and k not in vistos:
+                vistos.add(k)
+                issues.append(it)
+
+    print(f"Busca de chamados concluída: {len(issues)} chamados únicos.", flush=True)
+    anexar_historico(issues)
+    return issues
 
 def fetch_data():
-    """
-    JQL consolidada:
-    1. Sistemas (coordenações + Fila Equipe Sistemas)
-    2. Transformação Digital
-    3. Fila Equipe SNOC (aberta, qualquer responsável)
-    4. Atuação dos 21 colaboradores fora do SNOC (respeitando data de início)
-    """
     snoc_colabs = [
         '(assignee in ("712020:655fe963-0a05-4ff8-8081-3e0bafc32cdb", "712020:041459b8-5343-46de-bf97-b31188015a73", "712020:80b24cd7-dd46-43c5-9e81-ba99725d53dd", "712020:5bd6dba2-40a3-46b5-a83f-cf00db09fd8b", "712020:b251d16c-6412-4110-8277-b53c362391d5", "712020:140a052f-523f-4658-bd2b-4f8e71d27b9d", "712020:783c9ee1-41c1-49eb-a13c-fcf827cff583", "712020:dae2d8d3-beeb-4fd5-aa1b-37f28fd677af", "712020:f583790a-8b5f-4c33-9ee6-0834d539fed5", "712020:95dbe47c-974e-45e4-8196-e23b9bb381bc", "712020:adf44aaf-bf0f-4489-92e9-deaf9d4c4ff3") AND created >= "2026-01-01")',
         '(assignee in ("712020:354b19ea-d3ab-46cf-b7ab-89d2e82d093c", "712020:d4659e8f-6477-4162-8180-5ce658703edc", "712020:f7fbde81-6bc7-4311-9ce0-7e36ea87bc0f") AND created >= "2026-04-01")',
@@ -296,7 +393,7 @@ def fetch_data():
 
         horario_final = r_raw if r_raw else c_raw
 
-        # Passagem final segura
+        # Passagem final
         if ass_id and ass_id in ACCOUNT_TO_PERSON:
             p_idx = ACCOUNT_TO_PERSON[ass_id]
             if len(c_raw) >= 10 and c_raw[:10] >= MEMBERS[p_idx]["start"]:
@@ -306,7 +403,7 @@ def fetch_data():
         else:
             passagens_list.append((k, -1, q_name, horario_final))
 
-        # Passagens intermediárias via changelog protegidas contra nulos
+        # Passagens intermediárias via changelog
         changelog = it.get("changelog") or {}
         histories = changelog.get("histories") or []
 
@@ -321,7 +418,6 @@ def fetch_data():
                     continue
                 field_name = str(item.get("field") or "").lower()
 
-                # Mudança de responsável
                 if field_name == "assignee":
                     to_acc = item.get("to")
                     if to_acc and to_acc in ACCOUNT_TO_PERSON:
@@ -329,7 +425,6 @@ def fetch_data():
                         if len(c_raw) >= 10 and c_raw[:10] >= MEMBERS[p_idx]["start"]:
                             passagens_list.append((k, p_idx, q_name, h_created))
 
-                # Mudança de fila equipe
                 elif field_name in ["fila equipe", "customfield_12014"]:
                     to_q = item.get("toString") or "(Sem Fila Equipe)"
                     passagens_list.append((k, -1, to_q, h_created))
@@ -411,10 +506,7 @@ def build_payload(issue_dict, passagens_list):
 
         is_fora_horario, _ = classificar_janela_24x7(ts_ref)
 
-        # Regra de Área Consolidada:
-        # 0 = Gerência de Sistemas (incluindo Equipe Sistemas)
-        # 1 = Gerência de Transformação Digital
-        # 2 = SNOC
+        # 0 = Gerência de Sistemas, 1 = Gerência de Transformação Digital, 2 = SNOC
         q_upper = q_name.upper()
         if "SNOC" in q_upper:
             area_idx = 2
@@ -474,7 +566,6 @@ def generate_html(payload, template_path="template/index_template.html", output_
 
     data_json = json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
 
-    # Substitui com precisão nos 2 formatos possíveis de template
     if '<script type="application/json" id="dados-painel">' in content:
         pattern = r'(<script type="application/json" id="dados-painel">)(.*?)(</script>)'
         new_content = re.sub(pattern, rf'\1{data_json}\3', content, count=1, flags=re.DOTALL)
